@@ -46,6 +46,8 @@ dpt [dhcp|<address>|<dnsname>] [-tdp] [options]     Linux, macOS
 dpt [dhcp|<address>|<dnsname>] [/tdp] [options]     Windows
 dpt info                                            this machine's lease, DNS, NTP, clock
 dpt smtp <host> [test <user> [<pw>]] [to <addr>]    SMTP on 25, 465, 587, 2525, 8025; what mail can do from here
+dpt features <host>                                 what it offers, and what is old or unsafe about it
+dpt certificate <host>[:port]                       its certificate and TLS: what is wrong, the fix, which browser
 dpt sweep [ports] [<network>]                       live addresses (and their open ports)
 dpt ports <host> [<ports>]                          the common TCP and UDP ports of host, or a list
 dpt connect <host> <port> [tls|notls]               connect as telnet would, see what it says, type to it
@@ -90,18 +92,48 @@ $ dpt 1.1.1.1
 TARGET    1.1.1.1
 PING      5/5  loss 0%  rtt min/avg/max/sd 21.0/21.3/21.9/0.4 ms        OK
 DNS       5/5 answered by 1.1.1.1  avg 22.8 ms  RA AD EDNS0(1232)       OK
-TIME      time.google.com            +0.2 ms  s1  delay   27.8 ms  .GOOG.
-          time.windows.com           -4.5 ms  s4  delay   58.3 ms  86.77.84.80
-          1.1.1.1                no NTP service
-          max divergence 4.8 ms                                         OK
-          this clock is 2.1 ms behind the reference servers             OK
-FEATURES  icmp dns/udp dns/tcp recursion edns0 dnssec dot(853)
+TIME      1.1.1.1           no NTP service
+          time.google.com   -2.3 ms   s1    delay   54.4 ms   .GOOG.
+          time.windows.com  -6.7 ms   s4    delay   63.6 ms   86.77.84.80
+          max divergence     4.4 ms
+          this clock        +4.5 ms   ahead of the reference servers
+FEATURES  yes  icmp  dns/udp  dns/tcp  recursion  edns0  dnssec  dot(853)
+               http(80)  https(443)
+          no   ssh(22)  telnet(23)  rdp(3389)  vnc(5900)  whois(43)  rdap
+               ldap(389)  ldaps(636)  ntp
+_______________________________________________________
+PING OK   DNS OK   NTP NONE   LOCAL CLOCK +4.5 ms OK
 ```
 
-FEATURES is what the address offers, of what dpt tries: ping, DNS over
-UDP and TCP, recursion, EDNS0, DNSSEC validation, DNS over TLS (853),
-NTP, whois (43), RDAP (HTTPS, asked under the name when one is given),
-LDAP (389: an anonymous bind gets an LDAP answer) and LDAPS (636).
+NTP in the last line is the address's own time service: NONE when it has
+none, which is not a failure. LOCAL CLOCK is this machine's.
+
+FEATURES is what the address offers, and does not, of what dpt tries:
+ping, DNS over UDP and TCP, recursion, EDNS0, DNSSEC validation, DNS over
+TLS (853), HTTP, HTTPS, SSH, telnet, RDP, VNC, NTP, whois (43), RDAP
+(HTTPS, asked under the name when one is given), LDAP (389: an anonymous
+bind gets an LDAP answer) and LDAPS (636).
+
+### features and certificate
+
+`dpt features <host>` (in the shell `features [host]`: none is the current
+server) gives each a line, and says under it what is old or unsafe. It
+logs in to nothing.
+
+- **HTTPS:** the best TLS version it has, its certificate, and whether it is expired, not yet valid, self-signed or not trusted, for another name, signed with MD5 or SHA-1, or has a short key
+- **SSH:** its version, its host key types, weak key exchange, ciphers and MACs, and the options a current `ssh` needs to get in to an old one
+- **RDP:** whether it requires NLA, or still takes the old RDP encryption; and its certificate
+- **VNC:** whether it asks for a password, and whether it encrypts
+- **telnet:** whether it answers; a login there goes in the clear
+
+`dpt certificate <host>[:port]` (or `cert`; a pasted `https://` address
+works, and port 3389 is RDP's) looks closer: the whole chain with its
+hashes, keys and fingerprint, and every version from SSL 3.0 to TLS 1.3
+with every cipher the server takes. Old switches and printers offer what
+current programs no longer have, so dpt asks with a hello of its own. It
+then says what is wrong, how to fix it, and which browser still opens the
+page and with which setting. It opens one connection at a time, one for
+each cipher. Exit code 1 when something is seriously wrong.
 
 `dpt info` reads what the machine already has, and sends NTP time
 requests: to Google, Microsoft, AWS, Apple and NIST (and the machine's

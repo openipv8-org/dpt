@@ -31,7 +31,7 @@ func TestRenderDPTSummary(t *testing.T) {
 	var b bytes.Buffer
 	RenderDPT(&b, sampleReport(), false, false)
 	out := b.String()
-	if !strings.Contains(out, "\n"+DPTRule+"\nPING OK   DNS OK   TIME WARN\n") {
+	if !strings.Contains(out, "\n"+DPTRule+"\nPING OK   DNS OK   NTP WARN   LOCAL CLOCK +5.0 ms OK\n") {
 		t.Errorf("summary:\n%s", out)
 	}
 	// the DNS test asks the target: it is never "answered by" anyone else

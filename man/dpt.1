@@ -89,9 +89,29 @@ validation, DNS over TCP.
 ping: ICMP echo.
 .PP
 When all three run, FEATURES lists what the address offers of what dpt tries:
-icmp, dns/udp, dns/tcp, recursion, edns0, dnssec, dot(853), ntp, whois(43),
-rdap (HTTPS, asked under the name when one is given), ldap(389) and ldaps(636).
+icmp, dns/udp, dns/tcp, recursion, edns0, dnssec, dot(853), http(80), https(443),
+ssh(22), telnet(23), rdp(3389), vnc(5900), ntp, whois(43),
+rdap (HTTPS, asked under the name when one is given), ldap(389) and ldaps(636);
+and then what it does not.
+In the last line NTP is the address's own time service (NONE: it has none, which
+is not a failure) and LOCAL CLOCK is this machine's clock.
 .SH COMMANDS
+.TP
+.BI features " host"
+What the host offers, a line each, and what is old or unsafe about HTTPS and its
+certificate, SSH, RDP, VNC and telnet.
+For an old SSH server it gives the options a current ssh needs.
+It logs in to nothing.
+.TP
+.BI certificate " host\fR[\fP:port\fR]\fP"
+(or
+.BR cert )
+The certificate chain: expired, trusted, for this name, its hash, key and
+fingerprint; every TLS version from SSL 3.0 on and every cipher the server takes;
+what is wrong, how to fix it, and which browser still opens it.
+The port is 443 when none is given; 3389 is RDP.
+One connection at a time, one for each cipher.
+Exits 1 when something is seriously wrong.
 .TP
 .BI dhcp
 Sends one DHCPDISCOVER and shows every offer, rogue servers too, without taking

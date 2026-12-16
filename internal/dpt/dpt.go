@@ -187,7 +187,8 @@ type DPTTime struct {
 	DivStatus     string       `json:"divergence_status,omitempty"`
 	// LocalOffset is this machine's clock minus the reference servers'
 	// (their median): negative is behind.  LocalStatus judges it with the
-	// same limits; Status is the worse of the two.
+	// same limits.  Status is the target's own time where there is a
+	// target (NONE: it has no NTP service), else the worse of the two.
 	LocalOffset Ms     `json:"local_clock_offset_ms"`
 	LocalStatus string `json:"local_clock_status,omitempty"`
 	Status      string `json:"status"`
@@ -210,6 +211,13 @@ type DPTFeatures struct {
 	RDAP      bool `json:"rdap"`  // an RDAP server on HTTPS 443
 	LDAP      bool `json:"ldap"`  // LDAP on TCP 389
 	LDAPS     bool `json:"ldaps"` // LDAP over TLS on TCP 636
+
+	HTTP   *HTTPInfo  `json:"http,omitempty"`  // TCP 80
+	HTTPS  *HTTPSInfo `json:"https,omitempty"` // TCP 443
+	SSH    *SSHInfo   `json:"ssh,omitempty"`   // TCP 22
+	Telnet bool       `json:"telnet"`          // TCP 23
+	RDP    *RDPInfo   `json:"rdp,omitempty"`   // TCP 3389
+	VNC    *VNCInfo   `json:"vnc,omitempty"`   // TCP 5900
 }
 
 // DPTAddrReport is every section for one address.
@@ -231,7 +239,7 @@ type DPTReport struct {
 // Failed is true when any test failed (exit code 1).
 func (r *DPTReport) Failed() bool {
 	for _, a := range r.Results {
-		if a.Ping != nil && a.Ping.Status == DPTFail || a.DNS != nil && a.DNS.Status == DPTFail || a.Time != nil && a.Time.Status == DPTFail {
+		if a.Ping != nil && a.Ping.Status == DPTFail || a.DNS != nil && a.DNS.Status == DPTFail || a.Time != nil && a.Time.Failed() {
 			return true
 		}
 	}
@@ -473,15 +481,58 @@ const (
 	DPTTimeWarn = time.Second
 )
 
+// Failed is true when the target's time, or this machine's clock, is
+// wrong.  A target with no NTP service is not a failure.
+func (t *DPTTime) Failed() bool { return t.Status == DPTFail || t.LocalStatus == DPTFail }
+
 // DPTTimeRun queries the references and extra, all at once, and compares
-// each with the first reference that answered.
+// each with the first reference that answered.  With a target among
+// extra, Status says whether the target gives the time, and gives it
+// right: the references and this machine's clock do not make it OK.
 func DPTTimeRun(ctx context.Context, extra []DPTTimeAsk, o DPTOptions) DPTTime {
+	t := dptTimeRun(ctx, extra, o)
+	for _, r := range t.Rows {
+		if r.Role == "target" {
+			t.Status = dptTargetTime(r, t.Reference != "")
+			break
+		}
+	}
+	return t
+}
+
+// dptTargetTime judges the target's own answer against the reference.
+func dptTargetTime(r DPTTimeRow, haveRef bool) string {
+	off := time.Duration(math.Abs(float64(r.VsRef)) * float64(time.Millisecond))
+	switch {
+	case r.NoService:
+		return DPTNone
+	case !r.OK:
+		return DPTWarn
+	case r.Leap == 3 || r.Stratum == 0 || r.Stratum >= 16 || off > DPTTimeWarn:
+		return DPTFail
+	case !haveRef || off > DPTTimeOK:
+		return DPTWarn
+	}
+	return DPTOK
+}
+
+func dptTimeRun(ctx context.Context, extra []DPTTimeAsk, o DPTOptions) DPTTime {
 	o.defaults()
 	asks := make([]DPTTimeAsk, 0, len(o.NTP)+len(extra))
+	// the target first, then the references it is compared with
+	for _, a := range extra {
+		if a.Role == "target" {
+			asks = append(asks, a)
+		}
+	}
 	for _, s := range o.NTP {
 		asks = append(asks, DPTTimeAsk{Server: s, Role: "reference"})
 	}
-	asks = append(asks, extra...)
+	for _, a := range extra {
+		if a.Role != "target" {
+			asks = append(asks, a)
+		}
+	}
 	rows := make([]DPTTimeRow, len(asks))
 	results := make([]*NTPResult, len(asks))
 	var wg sync.WaitGroup
@@ -652,7 +703,8 @@ func dptFeatures(ctx context.Context, ip net.IP, name string, o DPTOptions, a *D
 		}
 	}
 	var wg sync.WaitGroup
-	wg.Add(4)
+	wg.Add(5)
+	go func() { defer wg.Done(); dptServices(ctx, ip, name, o, &f) }()
 	go func() { defer wg.Done(); f.Whois = dptWhoisServer(ctx, ip, o.Timeout) }()
 	go func() { defer wg.Done(); f.RDAP = dptRDAPServer(ctx, ip, name, o.Timeout) }()
 	go func() { defer wg.Done(); f.LDAP = dptLDAPServer(ctx, ip, false, o.Timeout) }()
@@ -681,7 +733,7 @@ func dptLDAPServer(ctx context.Context, ip net.IP, tlsOn bool, timeout time.Dura
 	var conn net.Conn
 	var err error
 	if tlsOn {
-		d := tls.Dialer{NetDialer: &net.Dialer{Timeout: timeout}, Config: &tls.Config{InsecureSkipVerify: true, MinVersion: tls.VersionTLS12}}
+		d := tls.Dialer{NetDialer: &net.Dialer{Timeout: timeout}, Config: oldTLS("")}
 		conn, err = d.DialContext(c, "tcp", net.JoinHostPort(ip.String(), "636"))
 	} else {
 		conn, err = (&net.Dialer{Timeout: timeout}).DialContext(c, "tcp", net.JoinHostPort(ip.String(), "389"))
@@ -749,7 +801,7 @@ func dptRDAPServer(ctx context.Context, ip net.IP, name string, timeout time.Dur
 // dptDoT is a TLS handshake on TCP 853.  The certificate is not checked:
 // an address has no name to check it against; the handshake is the test.
 func dptDoT(ctx context.Context, ip net.IP, timeout time.Duration) bool {
-	d := tls.Dialer{NetDialer: &net.Dialer{Timeout: timeout}, Config: &tls.Config{InsecureSkipVerify: true, MinVersion: tls.VersionTLS12}}
+	d := tls.Dialer{NetDialer: &net.Dialer{Timeout: timeout}, Config: oldTLS("")}
 	c, cancel := context.WithTimeout(ctx, timeout)
 	defer cancel()
 	conn, err := d.DialContext(c, "tcp", net.JoinHostPort(ip.String(), "853"))

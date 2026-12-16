@@ -95,6 +95,10 @@ run "info as JSON" "0|1" info $(o json) -- '"outside"'
 run "smtp: the mail check of mail.smtp2go.com (no login, nothing sent)" "0|1" smtp mail.smtp2go.com -- "PORT 2525" "FROM HERE" VERDICT
 run "ports: the common TCP ports and UDP services of 1.1.1.1" "0|1" ports 1.1.1.1 -- TARGET
 run "ports: a list, TCP and UDP" "0|1" ports 1.1.1.1 53,443,853,53/udp,123/udp -- TARGET
+run "features: what 1.1.1.1 offers" 0 features 1.1.1.1 -- "FEATURES of 1.1.1.1" "HTTPS TCP/443      yes" "SSH TCP/22" "VNC TCP/5900"
+run "certificate: 1.1.1.1" "0|1" certificate 1.1.1.1 -- CERT "TLS 1.3" BROWSERS "CERTIFICATE "
+run "certificate: a port with no TLS" 1 certificate 1.1.1.1:80 -- TLS
+run "certificate: a wrong port (bad usage)" 3 certificate 1.1.1.1:99999
 run "connect: TLS on 443" "0|1" connect 1.1.1.1 443 -- CONNECT TLS
 run "trace 8.8.8.8" "0|1" trace 8.8.8.8 -- TARGET
 run "outside-ip" 0 outside-ip -- OUTSIDE

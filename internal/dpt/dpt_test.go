@@ -442,10 +442,10 @@ func TestDPTTimeRun(t *testing.T) {
 			t.Errorf("reference %q", tm.Reference)
 		}
 	}
-	// a target with no NTP: reported, not a failure
+	// a target with no NTP: NONE, never OK, and not a failure
 	silent := fakeNTP(t, func(ntpPacket, time.Time) []byte { return nil })
 	tm := DPTTimeRun(ctx, []DPTTimeAsk{{Server: silent, Role: "target"}}, DPTOptions{NTP: []string{ref}, Timeout: 200 * time.Millisecond})
-	if tm.Status != DPTOK || !tm.Rows[1].NoService {
+	if tm.Status != DPTNone || tm.Failed() || !tm.Rows[0].NoService {
 		t.Errorf("silent target: %+v", tm)
 	}
 	var buf bytes.Buffer
@@ -517,7 +517,7 @@ func TestRunDPTLoopback(t *testing.T) {
 	}
 	var buf bytes.Buffer
 	RenderDPT(&buf, r, false, true)
-	for _, w := range []string{"TARGET    127.0.0.1", "PING      2/2", "FEATURES  icmp", "seq 1"} {
+	for _, w := range []string{"TARGET    127.0.0.1", "PING      2/2", "FEATURES  yes  icmp", "seq 1"} {
 		if !strings.Contains(buf.String(), w) {
 			t.Errorf("render lacks %q:\n%s", w, buf.String())
 		}

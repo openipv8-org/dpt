@@ -200,12 +200,12 @@ func run(args []string) int {
 		} else {
 			dpt.RenderDPTTime(os.Stdout, t, color)
 		}
-		if t.Status == dpt.DPTFail {
+		if t.Failed() {
 			return exitFail
 		}
 		return exitOK
 
-	case "smtp", "sweep", "ports", "outside-ip", "connect", "trace", "whois", "rdap":
+	case "smtp", "sweep", "ports", "outside-ip", "connect", "trace", "whois", "rdap", "features", "certificate":
 		if err := mel.Interface(true); err != nil {
 			fmt.Fprintln(os.Stderr, err)
 			return exitMEL
@@ -614,6 +614,42 @@ func runNet(ctx context.Context, c *dpt.DPTCommand, color bool, live func() *dpt
 			return exitMEL
 		}
 		return out(r, func() { dpt.RenderPorts(os.Stdout, r, color) })
+
+	case "features":
+		if err := firstErr(mel.UDP(), mel.ICMP(net.IPv4(127, 0, 0, 1))); err != nil {
+			l.Stop()
+			fmt.Fprintln(os.Stderr, err)
+			return exitMEL
+		}
+		o := c.Opts.DPTOptions
+		o.Count, o.Live = 1, l
+		r, err := dpt.RunDPT(ctx, c.Target, o)
+		l.Stop()
+		if err != nil {
+			fmt.Fprintln(os.Stderr, "dpt:", err)
+			return exitMEL
+		}
+		out(r, func() {
+			for i := range r.Results {
+				if r.Results[i].Features != nil {
+					dpt.RenderFeatures(os.Stdout, c.Target, &r.Results[i], color)
+				}
+			}
+		})
+		return exitOK
+
+	case "certificate":
+		r, err := dpt.RunCert(ctx, c.Target, dpt.CertOptions{Port: c.ConnectPort, Timeout: c.Opts.Timeout, Family: c.Opts.Family, Live: l})
+		l.Stop()
+		if err != nil {
+			fmt.Fprintln(os.Stderr, "dpt:", err)
+			return exitMEL
+		}
+		out(r, func() { dpt.RenderCert(os.Stdout, r, color) })
+		if r.Status == dpt.DPTFail {
+			return exitFail
+		}
+		return exitOK
 
 	case "connect":
 		r, conn, err := dpt.RunConnect(ctx, c.Target, dpt.ConnectOptions{Port: c.ConnectPort, TLS: c.ConnectTLS, NoTLS: c.NoTLS,
