@@ -78,6 +78,11 @@ Windows, macOS and Linux. Open source, MIT licence.
     <strong>Linux, ARM</strong><span>Raspberry Pi 64-bit, ARM servers</span><code>dpt-linux-arm64</code></a>
 </div>
 
+<p style="margin-top:16px"><strong>Windows may block dpt</strong>, because it is not <a href="#code-signing-policy">code signed</a> yet.
+If SmartScreen says "Windows protected your PC", click <strong>More info</strong>, then <strong>Run anyway</strong>.
+If Smart App Control blocks it ("An Application Control policy has blocked this file"), there is no
+Run anyway: that PC needs a signed dpt, which is planned.</p>
+
 <h2>Install</h2>
 <p><strong>Linux and macOS</strong>: this checks the download against SHA256SUMS and puts dpt in
 <code>/usr/local/bin</code>, with its manual page (<code>man dpt</code>):</p>
@@ -85,8 +90,6 @@ Windows, macOS and Linux. Open source, MIT licence.
 <p><strong>Or</strong> download the file for your system and run it with nothing after it: it installs itself,
 asking for sudo, or on Windows an Administrator prompt. Then <code>dpt</code> works in a new window,
 and <code>dpt upgrade</code> gets each new release.</p>
-<p class="note">The Windows builds are not code signed yet (see below), so Windows may warn about them,
-and Smart App Control blocks them.</p>
 
 <p>Every release is built from this repository's source by
 <a href="https://github.com/openipv8-org/dpt/actions/workflows/test.yml">GitHub Actions</a>,

@@ -13,6 +13,8 @@ Every link below always gets the **latest release**
 | Linux, Intel/AMD | [dpt-linux-amd64](https://github.com/openipv8-org/dpt/releases/latest/download/dpt-linux-amd64) | ✅ every release, on Ubuntu; and by hand on Debian |
 | Linux, ARM (Raspberry Pi 64-bit, ARM servers) | [dpt-linux-arm64](https://github.com/openipv8-org/dpt/releases/latest/download/dpt-linux-arm64) | ✅ every release, on an ARM Linux machine |
 
+> ⚠ **Windows may block dpt**, because it is not code signed yet. If SmartScreen says "Windows protected your PC", click **More info**, then **Run anyway**. If Smart App Control blocks it ("An Application Control policy has blocked this file"), there is no Run anyway: that PC needs a signed dpt, which is planned.
+
 Every release is tested before it is published, on a real machine of each
 kind ([GitHub's runners](https://github.com/openipv8-org/dpt/actions/workflows/test.yml)):
 the unit tests, then every command of the release's own files, checked for
