@@ -191,7 +191,7 @@ func (p *DPTPrinter) Section(a *DPTAddrReport, sec string) {
 		}
 	case "FEATURES":
 		if a.Features != nil {
-			o.line("FEATURES", dptFeatureWords(*a.Features))
+			renderFeatures(o, *a.Features)
 		}
 	}
 }
@@ -282,8 +282,8 @@ func (p *DPTPrinter) dns(d DPTDNS) {
 	}
 }
 
-// Summary writes the rule and PING OK   DNS OK   TIME OK, one line per
-// address tested.
+// Summary writes the rule and PING OK   DNS OK   NTP NONE   LOCAL CLOCK
+// +4.5 ms OK, one line per address tested.
 func (p *DPTPrinter) Summary(r *DPTReport) {
 	var lines [][2][]string
 	for _, a := range r.Results {
@@ -298,7 +298,11 @@ func (p *DPTPrinter) Summary(r *DPTReport) {
 			names, st = append(names, "DNS"), append(st, a.DNS.Status)
 		}
 		if a.Time != nil {
-			names, st = append(names, "TIME"), append(st, a.Time.Status)
+			// the target's NTP, and this machine's clock: two things
+			names, st = append(names, "NTP"), append(st, a.Time.Status)
+			if l := a.Time.LocalStatus; l != "" {
+				names, st = append(names, "LOCAL CLOCK "+fsigned(a.Time.LocalOffset)+" ms"), append(st, l)
+			}
 		}
 		lines = append(lines, [2][]string{names, st})
 	}
@@ -390,8 +394,8 @@ func renderDPTTime(o dptOut, t DPTTime) {
 		div = t.Status
 	}
 	body := name("max divergence") + o.by(div, num(fms(t.MaxDivergence)))
-	if t.Reason != "" && t.Status != DPTOK && !strings.HasPrefix(t.Reason, "this clock") {
-		body += "   " + o.by(t.Status, t.Reason)
+	if t.Reason != "" && div != DPTOK && !strings.HasPrefix(t.Reason, "this clock") {
+		body += "   " + o.by(div, t.Reason)
 	}
 	o.line(sec(), body)
 	if t.LocalStatus != "" {
@@ -403,11 +407,44 @@ func renderDPTTime(o dptOut, t DPTTime) {
 	}
 }
 
-func dptFeatureWords(f DPTFeatures) string {
-	var w []string
+// renderFeatures writes what the address offers, and what it does not:
+//
+//	FEATURES  yes  dns/udp  recursion
+//	          no   icmp  dns/tcp  edns0  ...
+func renderFeatures(o dptOut, f DPTFeatures) {
+	yes, no := dptFeatureWords(f)
+	sec := "FEATURES"
+	for _, l := range []struct {
+		word string
+		list []string
+	}{{o.paint("1;32", "yes") + "  ", yes}, {o.yellow("no") + "   ", no}} {
+		list := l.list
+		if len(list) == 0 {
+			list = []string{"none"}
+		}
+		head, line := l.word, ""
+		for _, w := range list {
+			if line != "" && len(line)+2+len(w) > 60 {
+				o.line(sec, head+line)
+				sec, head, line = "", "     ", ""
+			}
+			if line != "" {
+				line += "  "
+			}
+			line += w
+		}
+		o.line(sec, head+line)
+		sec = ""
+	}
+}
+
+// dptFeatureWords names what f has and what it has not.
+func dptFeatureWords(f DPTFeatures) (yes, no []string) {
 	add := func(on bool, s string) {
 		if on {
-			w = append(w, s)
+			yes = append(yes, s)
+		} else {
+			no = append(no, s)
 		}
 	}
 	add(f.ICMP, "icmp")
@@ -417,17 +454,22 @@ func dptFeatureWords(f DPTFeatures) string {
 	add(f.EDNS0, "edns0")
 	add(f.DNSSEC, "dnssec")
 	add(f.DoT, "dot(853)")
+	add(f.HTTP != nil, "http(80)")
+	add(f.HTTPS != nil, "https(443)")
+	add(f.SSH != nil, "ssh(22)")
+	add(f.Telnet, "telnet(23)")
+	add(f.RDP != nil, "rdp(3389)")
+	add(f.VNC != nil, "vnc(5900)")
 	add(f.Whois, "whois(43)")
 	add(f.RDAP, "rdap")
 	add(f.LDAP, "ldap(389)")
 	add(f.LDAPS, "ldaps(636)")
 	if f.NTP {
-		w = append(w, fmt.Sprintf("ntp(s%d)", f.Stratum))
+		add(true, fmt.Sprintf("ntp(s%d)", f.Stratum))
+	} else {
+		add(false, "ntp")
 	}
-	if len(w) == 0 {
-		return "none"
-	}
-	return strings.Join(w, "  ")
+	return yes, no
 }
 
 // DPTDHCPPrinter writes a DHCP-mode run as it comes: the offers, then

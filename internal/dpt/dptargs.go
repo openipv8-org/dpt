@@ -31,7 +31,7 @@ const (
 
 // DPTCommand is a parsed dpt command line.
 type DPTCommand struct {
-	Mode   string // "dpt", "dhcp", "info", "install", "upgrade", "smtp", "sweep", "ports", "connect", "trace", "outside-ip", "whois", "rdap", "time", "shell", "help", "version"
+	Mode   string // "dpt", "dhcp", "info", "install", "upgrade", "smtp", "sweep", "ports", "connect", "trace", "outside-ip", "whois", "rdap", "time", "features", "certificate", "shell", "help", "version"
 	Target string // dpt, smtp, ports: the address or name
 	// smtp <host> test <user> [<password>]: log in as User (Password ""
 	// is asked for)
@@ -54,7 +54,7 @@ type DPTCommand struct {
 	// (dpt-steps=a-b)
 	TimeNative, TimeSync, TimeFix bool
 	TimeFrom, TimeTo              int
-	// connect <host> <port> [tls|notls]
+	// connect <host> <port> [tls|notls]; certificate <host>[:port]
 	ConnectPort       int
 	ConnectTLS, NoTLS bool
 	Opts              DPTDHCPOptions
@@ -136,6 +136,11 @@ func DPTUsage(st DPTArgStyle, prog string) string {
 	fmt.Fprintf(&b, "       %s connect <host> <port> [tls|notls]\n", prog)
 	fmt.Fprintf(&b, "                            connect as telnet would: the time, TLS and certificate (443, 465, 993...: TLS\n")
 	fmt.Fprintf(&b, "                            unless notls), what the server says first; then, at a terminal, type to it\n")
+	fmt.Fprintf(&b, "       %s features <host>  what it offers: DNS, NTP, HTTP, HTTPS, SSH, telnet, RDP, VNC, LDAP...,\n", prog)
+	fmt.Fprintf(&b, "                            and what is old or unsafe about each (nothing logs in)\n")
+	fmt.Fprintf(&b, "       %s certificate <host>[:port]\n", prog)
+	fmt.Fprintf(&b, "                            the certificate (expired, trusted, for this name, its hash and key), every TLS\n")
+	fmt.Fprintf(&b, "                            version and cipher taken (SSL 3.0 on), how to fix it, which browser opens it\n")
 	fmt.Fprintf(&b, "       %s trace <host>     the routers on the way, each hop asked 3 times, with times and loss\n", prog)
 	fmt.Fprintf(&b, "       %s outside-ip       the address the internet sees (asks %s)\n", prog, OutsideIPURL)
 	fmt.Fprintf(&b, "       %s whois <address | network | AS number | domain> [<server>] [both]\n", prog)
@@ -328,7 +333,7 @@ func ParseDPTArgs(args []string, st DPTArgStyle) (*DPTCommand, error) {
 		if c.Opts.Tests != (DPTTests{}) {
 			return nil, errors.New("info only reads this machine: it takes no tests")
 		}
-	case "smtp", "sweep", "ports", "outside-ip", "connect", "trace", "whois", "rdap", "time":
+	case "smtp", "sweep", "ports", "outside-ip", "connect", "trace", "whois", "rdap", "time", "features", "certificate":
 		if c.Opts.Tests != (DPTTests{}) {
 			return nil, errors.New(c.Mode + " takes no test letters")
 		}
@@ -345,9 +350,9 @@ func ParseDPTArgs(args []string, st DPTArgStyle) (*DPTCommand, error) {
 }
 
 // dptModes are the words that choose a mode instead of naming a target.
-var dptModes = []string{"dhcp", "info", "install", "upgrade", "smtp", "sweep", "ports", "outside-ip", "connect", "trace", "whois", "rdap", "time"}
+var dptModes = []string{"dhcp", "info", "install", "upgrade", "smtp", "sweep", "ports", "outside-ip", "connect", "trace", "whois", "rdap", "time", "features", "certificate"}
 
-const dptModeList = "dhcp, info, smtp, sweep, ports, connect, trace, outside-ip, whois, rdap, time native, install, upgrade"
+const dptModeList = "dhcp, info, features, certificate, smtp, sweep, ports, connect, trace, outside-ip, whois, rdap, time native, install, upgrade"
 
 // InstallUse is how install is written.
 const InstallUse = "install [<version>]: this dpt, or that release (0.3.1, v0.3.1), older ones too"
@@ -366,6 +371,8 @@ func (c *DPTCommand) words(pos []string) error {
 	}
 	if l := strings.ToLower(pos[0]); slices.Contains(dptModes, l) {
 		c.Mode = l
+	} else if l == "cert" {
+		c.Mode = "certificate"
 	} else {
 		c.Target = pos[0]
 	}
@@ -426,11 +433,15 @@ func (c *DPTCommand) words(pos []string) error {
 				return errors.New(use)
 			}
 		}
-	case "trace":
+	case "trace", "features":
 		if len(rest) != 1 {
-			return errors.New("trace <host>")
+			return errors.New(c.Mode + " <host>")
 		}
 		c.Target = rest[0]
+	case "certificate":
+		var err error
+		c.Target, c.ConnectPort, err = ParseCertTarget(rest)
+		return err
 	case "install":
 		if len(rest) > 1 {
 			return errors.New(InstallUse)

@@ -236,6 +236,8 @@ func (s *Shell) Do(line string) bool {
 		s.dpt(args)
 	case cmd == "features":
 		s.features(args)
+	case cmd == "certificate" || cmd == "cert":
+		s.certificate(args)
 	case cmd == "smtp":
 		s.smtp(args)
 	case cmd == "sweep":
@@ -304,7 +306,9 @@ dpt:
                           the outside IPv4 and IPv6 addresses (asks ifconfig.me)
   interface [name|auto]   choose the interface trydhcp and info use (no name: a list to choose from)
   dpt [host]              the whole test: ping, DNS, time, features
-  features [host]         what the address offers
+  features [host]         what the address offers, and what is old or unsafe
+  certificate [host][:port]
+                          its certificate and TLS: what is wrong, the fix, which browser
   smtp [host]             the mail check of the server (or host): 25, 465, 587, 2525, 8025, greeting,
                           STARTTLS or TLS, certificate, AUTH, why a port fails, a firewall in the
                           way; then what mail can and cannot do from here
@@ -1027,35 +1031,38 @@ func (s *Shell) features(args []string) {
 		s.printf("*** %v\n", err)
 		return
 	}
-	for _, a := range r.Results {
-		if a.Features == nil {
-			continue
+	for i := range r.Results {
+		if r.Results[i].Features != nil {
+			dpt.RenderFeatures(s.out, name, &r.Results[i], s.Color)
 		}
-		f := *a.Features
-		yn := func(b bool) string {
-			if b {
-				return "yes"
-			}
-			return "no"
-		}
-		s.printf("FEATURES of %s\n", a.Address)
-		s.printf("  ICMP echo          %s\n", yn(f.ICMP))
-		s.printf("  DNS UDP/53         %s\n  DNS TCP/53         %s\n", yn(f.DNSUDP), yn(f.DNSTCP))
-		s.printf("  recursion (RA)     %s\n", yn(f.Recursion))
-		if f.EDNS0 {
-			s.printf("  EDNS0              yes, UDP size %d\n", f.EDNSSize)
-		} else {
-			s.printf("  EDNS0              no\n")
-		}
-		s.printf("  DNSSEC validation  %s\n  DNS over TLS/853   %s\n", yn(f.DNSSEC), yn(f.DoT))
-		if f.NTP {
-			s.printf("  NTP                yes, stratum %d\n", f.Stratum)
-		} else {
-			s.printf("  NTP                no\n")
-		}
-		s.printf("  whois TCP/43       %s\n  RDAP HTTPS/443     %s\n", yn(f.Whois), yn(f.RDAP))
-		s.printf("  LDAP TCP/389       %s\n  LDAPS TCP/636      %s\n", yn(f.LDAP), yn(f.LDAPS))
 	}
+	s.printf("\n")
+}
+
+// certificate [host][:port]: with no host, the current server.
+func (s *Shell) certificate(args []string) {
+	if len(args) == 0 {
+		args = []string{s.hostName()}
+	}
+	if args[0] == "" {
+		s.printf("usage: certificate [host][:port]\n")
+		return
+	}
+	host, port, err := dpt.ParseCertTarget(args)
+	if err != nil {
+		s.printf("*** %v\n", err)
+		return
+	}
+	ctx, cancel := s.ctx()
+	defer cancel()
+	l := s.live()
+	r, err := dpt.RunCert(ctx, host, dpt.CertOptions{Port: port, Timeout: s.DPT.Timeout, Family: s.DPT.Family, Resolver: s.opts().Resolver, Live: l})
+	l.Stop()
+	if err != nil {
+		s.printf("*** %v\n", err)
+		return
+	}
+	dpt.RenderCert(s.out, r, s.Color)
 	s.printf("\n")
 }
 
